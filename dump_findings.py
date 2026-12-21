@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 from typing import List
 
+from core.csv_safe import escape_cell
 from core.pipeline import run_all_dimensions
 from core.discovery import discover_datasets
 from core.scanner import scan_dataset
@@ -58,7 +59,8 @@ def dump(target: Path, out_csv: Path) -> int:
               newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(_CSV_HEADER)
-        writer.writerows(rows)
+        writer.writerows(
+            [escape_cell(cell) for cell in row] for row in rows)
     logger.info("已写出 %d 条问题记录到 %s", len(rows), out_csv)
     return len(rows)
 

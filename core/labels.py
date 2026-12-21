@@ -14,9 +14,12 @@
 损坏的多边形会被静默当成合法检测框。
 """
 import logging
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Tuple
+
+from config.defaults import MAX_CLASS_ID
 
 logger = logging.getLogger(__name__)
 
@@ -157,9 +160,16 @@ def _parse_tokens(stripped: str, line_no: int) -> RawLine:
     if not values:
         raw.error = "空行"
         return raw
+    # inf / nan 能通过 float()，但 int(inf) 会抛 OverflowError
+    if not all(math.isfinite(value) for value in values):
+        raw.error = "含非有限数值（inf / nan）"
+        return raw
     cls_value = values[0]
     if cls_value != int(cls_value):
         raw.error = "类别号不是整数"
+        return raw
+    if abs(cls_value) > MAX_CLASS_ID:
+        raw.error = f"类别号超出上限 {MAX_CLASS_ID}"
         return raw
     raw.cls_raw = int(cls_value)
     raw.coords = values[1:]

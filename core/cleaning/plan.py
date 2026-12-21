@@ -19,7 +19,7 @@ from typing import Dict, Iterator, List, Optional, Set, Tuple
 import pandas as pd
 
 from core.cleaning.resplit import Move, plan_resplit
-from core.discovery import YAML_NAMES
+from core.discovery import YAML_NAMES, is_external
 from core.imaging import hamming_distance
 from core.labels import (
     ERR_POLY_FEW,
@@ -829,7 +829,8 @@ def _collect_line_actions(result: object, enabled: List[str],
             for img, slot in grouped.items()}
 
 
-def _iter_extra_files(root: Path) -> Iterator[Path]:
+def _iter_extra_files(root: Path, allow_external: bool = True
+                      ) -> Iterator[Path]:
     """遍历图片与标注之外仍需进入产物的文件：仅根目录的 data.yaml。
 
     产物必须是纯净的 YOLO 训练集，可视化图、labels.cache、
@@ -839,14 +840,21 @@ def _iter_extra_files(root: Path) -> Iterator[Path]:
 
     Args:
         root: 数据集根目录。
+        allow_external: False 时跳过经符号链接指向数据集目录之外
+            的文件。
 
     Yields:
         需原样拷贝的文件绝对路径。
     """
+    resolved = root.resolve()
     for name in YAML_NAMES:
         path = root / name
-        if path.is_file():
-            yield path
+        if not path.is_file():
+            continue
+        if not allow_external and is_external(path, resolved):
+            logger.warning("%s 指向数据集目录之外，未拷贝", path)
+            continue
+        yield path
 
 
 def _label_action(label_path: Path, root: Path,
@@ -970,7 +978,8 @@ def build_plan(result: object, dst_root: Path,
             rel_path=Path(orphan).relative_to(root),
             kind=KIND_SKIP, rule_ids=["orphan_label"]))
 
-    for extra in _iter_extra_files(root):
+    for extra in _iter_extra_files(root, getattr(
+            result.spec, "allow_external_links", True)):
         actions.append(FileAction(
             src=extra, rel_path=extra.relative_to(root),
             kind=KIND_LINK))

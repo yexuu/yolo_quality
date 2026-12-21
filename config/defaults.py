@@ -90,6 +90,11 @@ SUPPORT_IMG_EXTS: Tuple[str, ...] = (
     ".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff",
 )
 
+# 类别号上限。标注里的类别号、data.yaml 的 nc 超过它一律视为错误：
+# 类别数会被用来分配直方图与类别名列表，来源不可信的数据集可以
+# 用一个巨大的类别号把内存占满。
+MAX_CLASS_ID: int = 100000
+
 # ========== 划分目录名归一化映射 ==========
 SPLIT_ALIASES: Dict[str, str] = {
     "train": "train",

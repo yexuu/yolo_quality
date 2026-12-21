@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 
 from config.defaults import PIXEL_SAMPLE_COUNT, SUPPORT_IMG_EXTS
-from core.discovery import DatasetSpec
+from core.discovery import DatasetSpec, is_external
 from core.exif_probe import ExifInfo, probe_exif
 from core.imaging import ImageMetrics, compute_image_metrics
 from core.labels import (
@@ -105,6 +105,9 @@ def collect_pairs(spec: DatasetSpec) -> List[Tuple[str, Path, Path]]:
     路径映射到 labels 目录，后缀换为 .txt。递归映射可兼容 images
     目录下还有下级子目录的数据集。
 
+    图片或其标注经符号链接指向数据集目录之外时：默认照常收集并
+    告警；spec.allow_external_links 为 False 时整对跳过。
+
     Args:
         spec: 数据集描述。
 
@@ -112,6 +115,8 @@ def collect_pairs(spec: DatasetSpec) -> List[Tuple[str, Path, Path]]:
         三元组列表，按划分名与文件名排序。
     """
     pairs: List[Tuple[str, Path, Path]] = []
+    root = spec.root.resolve()
+    external = 0
     for split in sorted(spec.splits):
         images_dir, labels_dir = spec.splits[split]
         for img_path in sorted(images_dir.rglob("*")):
@@ -121,8 +126,34 @@ def collect_pairs(spec: DatasetSpec) -> List[Tuple[str, Path, Path]]:
                 continue
             relative = img_path.relative_to(images_dir)
             label_path = (labels_dir / relative).with_suffix(".txt")
+            if is_external(img_path, root) or is_external(
+                    label_path, root):
+                external += 1
+                if not spec.allow_external_links:
+                    continue
             pairs.append((split, img_path, label_path))
+    _log_external(spec, external)
     return pairs
+
+
+def _log_external(spec: DatasetSpec, count: int) -> None:
+    """对指向数据集目录之外的符号链接给出一条汇总告警。
+
+    Args:
+        spec: 数据集描述。
+        count: 图片或其标注指向目录之外的配对数。
+    """
+    if count == 0:
+        return
+    if spec.allow_external_links:
+        logger.warning(
+            "%s 有 %d 张图或其标注经符号链接指向数据集目录之外，"
+            "仍会读取并参与清洗；数据集来源不可信时请加 "
+            "--no-external-links", spec.name, count)
+    else:
+        logger.warning(
+            "%s 有 %d 张图或其标注经符号链接指向数据集目录之外，"
+            "已按 --no-external-links 跳过", spec.name, count)
 
 
 def find_orphan_labels(spec: DatasetSpec) -> List[Path]:
@@ -174,7 +205,7 @@ def _scan_one(task: _ImageTask) -> _ImageTask:
         task.metrics = compute_image_metrics(task.img_path)
         task.exif = probe_exif(task.img_path)
         task.raws, task.file_error = parse_label_file(task.label_path)
-    except (OSError, ValueError, cv2.error) as exc:
+    except (OSError, ValueError, OverflowError, cv2.error) as exc:
         logger.warning("扫描单张图异常 %s：%s", task.img_path, exc)
         task.metrics = ImageMetrics(is_corrupt=True, scan_error=str(exc))
         task.exif = ExifInfo()

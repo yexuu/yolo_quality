@@ -18,13 +18,15 @@
 import csv
 import logging
 import os
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Dict
+from typing import Dict, TextIO
 
 from core.cleaning.plan import CleanOverrides
 from core.cleaning.rules import ITEM_TO_RULE
+from core.csv_safe import escape_cell, unescape_cell
 
 logger = logging.getLogger(__name__)
 
@@ -137,8 +139,8 @@ class ReviewStore:
             line_idx: 行号（含表头），用于日志定位。
         """
         try:
-            file = (row.get("file") or "").strip()
-            item = (row.get("item") or "").strip()
+            file = unescape_cell((row.get("file") or "").strip())
+            item = unescape_cell((row.get("item") or "").strip())
             line_no = int((row.get("line_no") or "").strip())
             stamp = (row.get("reviewed_at") or "").strip()
         except ValueError:
@@ -175,22 +177,43 @@ class ReviewStore:
         else:
             self._rows.pop(key, None)
 
+    def _write_rows(self, handle: TextIO) -> None:
+        """把全部复核记录按固定顺序写成 CSV。
+
+        Args:
+            handle: 已打开的文本文件句柄。
+        """
+        writer = csv.writer(handle)
+        writer.writerow(_COLUMNS)
+        for key in sorted(self._rows,
+                          key=lambda k: (k.file, k.item, k.line_no)):
+            writer.writerow([escape_cell(key.file),
+                             escape_cell(key.item), key.line_no,
+                             VERDICT_NOT_ISSUE, self._rows[key]])
+
     def save(self) -> None:
         """原子写盘：先写同目录临时文件再替换，写后校验行数。
+
+        临时文件用 mkstemp 以随机名独占创建：固定名字的临时文件
+        可以被数据集里预埋的同名符号链接引到别处，覆盖无关文件。
 
         Raises:
             OSError: 目录不可写或替换失败。
         """
-        tmp = self.path.with_suffix(".csv.tmp")
         os.makedirs(self._root, exist_ok=True)
-        with open(tmp, "w", encoding="utf-8-sig", newline="") as fh:
-            writer = csv.writer(fh)
-            writer.writerow(_COLUMNS)
-            for key in sorted(self._rows,
-                              key=lambda k: (k.file, k.item, k.line_no)):
-                writer.writerow([key.file, key.item, key.line_no,
-                                 VERDICT_NOT_ISSUE, self._rows[key]])
-        os.replace(tmp, self.path)
+        fd, tmp = tempfile.mkstemp(
+            dir=self._root, prefix=".quality_review.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8-sig",
+                           newline="") as fh:
+                self._write_rows(fh)
+            # mkstemp 建出的文件只有属主可读，复核文件要给团队看
+            os.chmod(tmp, 0o644)
+            os.replace(tmp, self.path)
+        except OSError:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+            raise
         with open(self.path, encoding="utf-8-sig", newline="") as fh:
             written = sum(1 for _ in csv.DictReader(fh))
         if written != len(self._rows):

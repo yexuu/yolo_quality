@@ -127,11 +127,12 @@ def test_main_dims_and_embed_args_forwarded(
     original = cli.inspect_target
 
     def _spy(target, workers=None, cache_dir=None, clean_opts=None,
-             enabled=None, embed=False, thresholds=None):
+             enabled=None, embed=False, thresholds=None,
+             external_links=True):
         captured["enabled"] = enabled
         captured["embed"] = embed
         return original(target, workers, cache_dir, clean_opts,
-                        enabled, embed, thresholds)
+                        enabled, embed, thresholds, external_links)
 
     monkeypatch.setattr(cli, "inspect_target", _spy)
     assert main([str(_build(tmp_path)), "--workers", "2",

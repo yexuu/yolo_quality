@@ -132,6 +132,7 @@ python cli.py /path/to/dataset --clean --clean-on scene_resplit
 | `--workers N` | 扫描线程数 |
 | `--cache 目录` | 扫描结果缓存目录，默认不落盘 |
 | `--scene-regex 正则` | 自定义视频帧号后缀的识别规则 |
+| `--no-external-links` | 跳过经符号链接指向数据集目录之外的文件 |
 
 清洗日志写在与产物并列的 `<输出目录>_clean_logs/` 下。
 
@@ -156,18 +157,64 @@ python cli.py /path/to/dataset --clean --clean-on scene_resplit
 图片重新划分为 train / val / test = 8:1:1，同组的图一定落在同一个
 划分；固定随机种子，同一输入每次得到相同结果。
 
+### 处理来源不可信的数据集
+
+从网上下载、由他人提供的数据集，建议加 `--no-external-links`：
+
+```bash
+python cli.py /path/to/dataset --clean --no-external-links
+```
+
+数据集里的符号链接可以指向数据集目录之外的任意文件。默认情况下这类
+文件照常读取（用链接组织数据集是常见做法），日志里会告警并给出数量；
+加上该参数后，图片或其标注指向目录之外的整对跳过，指向目录之外的
+`data.yaml` 也不会拷进清洗产物。
+
+另外几项保护始终生效：标注里的 `inf` / `nan` 与超过 100000 的类别号
+按格式错误处理，不会中断扫描或占满内存；写出的 CSV 里以 `=` `+` `-`
+`@` 开头的内容会加单引号前缀，避免被表格软件当成公式执行。
+
 ## CLIP 权重
 
 E、F 维度使用 CLIP（ViT-B/32）。权重只从本地文件加载，运行时不联网，
-仓库里不包含权重文件，需要自行下载（约 350MB）后放到
-`models/clip/open_clip_pytorch_model.bin`：
+仓库里不包含权重文件，需要自行下载后放到固定位置。不加 `--embed`
+时不需要权重，其余维度照常工作。
+
+| 项目 | 内容 |
+|------|------|
+| 模型页面 | <https://huggingface.co/timm/vit_base_patch32_clip_224.openai> |
+| 权重直链 | <https://huggingface.co/timm/vit_base_patch32_clip_224.openai/resolve/main/open_clip_pytorch_model.bin> |
+| 国内镜像直链 | <https://hf-mirror.com/timm/vit_base_patch32_clip_224.openai/resolve/main/open_clip_pytorch_model.bin> |
+| 存放位置 | `models/clip/open_clip_pytorch_model.bin`（相对项目根目录） |
+| 文件大小 | 605,225,782 字节（约 577MB） |
+| SHA-256 | `9ecdaef325b20e7283dc6a32f92aa638d100899e4f084c2462d3832eeea0b26e` |
+
+下载方式任选其一：
 
 ```bash
+# 方式一：huggingface-cli（pip install huggingface_hub）
 huggingface-cli download timm/vit_base_patch32_clip_224.openai \
     open_clip_pytorch_model.bin --local-dir models/clip
+
+# 方式二：直连 HuggingFace 慢时走镜像
+HF_ENDPOINT=https://hf-mirror.com huggingface-cli download \
+    timm/vit_base_patch32_clip_224.openai \
+    open_clip_pytorch_model.bin --local-dir models/clip
+
+# 方式三：直接下载文件
+mkdir -p models/clip
+curl -L -o models/clip/open_clip_pytorch_model.bin \
+    https://hf-mirror.com/timm/vit_base_patch32_clip_224.openai/resolve/main/open_clip_pytorch_model.bin
 ```
 
-不加 `--embed` 时不需要权重，其余维度照常工作。
+下载后可以核对文件是否完整：
+
+```bash
+sha256sum models/clip/open_clip_pytorch_model.bin
+```
+
+hf-mirror.com 是社区维护的第三方镜像，不是 HuggingFace 官方站点；
+走镜像下载的文件建议用上面的 SHA-256 核对。
 
 ## 测试
 

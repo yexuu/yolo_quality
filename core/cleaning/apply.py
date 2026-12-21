@@ -24,6 +24,7 @@ from typing import Dict, List, Tuple
 from config.defaults import PARTIAL_SUFFIX
 from config.version import VERSION
 from core.cleaning.rules import CLEAN_RULES
+from core.csv_safe import escape_cell
 from core.cleaning.plan import (
     KIND_DROP,
     KIND_MODIFY,
@@ -365,7 +366,7 @@ def write_actions_csv(path: Path,
         writer = csv.DictWriter(handle, fieldnames=_ACTION_FIELDS)
         writer.writeheader()
         for row in rows:
-            writer.writerow({k: row.get(k, "")
+            writer.writerow({k: escape_cell(row.get(k, ""))
                              for k in _ACTION_FIELDS})
     logger.info("已写出清洗明细 %s（%d 行）", path, len(rows))
 
@@ -452,5 +453,6 @@ def write_report_csv(path: Path, plan: CleanPlan,
     with open(path, "w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(("section", "key", "value"))
-        writer.writerows(rows)
+        writer.writerows(
+            [escape_cell(cell) for cell in row] for row in rows)
     logger.info("已写出清洗汇总 %s", path)

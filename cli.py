@@ -31,6 +31,9 @@
     # （正则以 - 开头时必须用等号连接，否则会被当成另一个参数）
     python cli.py /path/to/dataset --scene-regex='-[0-9]+$'
 
+    # 数据集来源不可信时，跳过经符号链接指向数据集目录之外的文件
+    python cli.py /path/to/dataset --clean --no-external-links
+
 本入口用于核心引擎的端到端验证。图形界面见计划 2。
 """
 import argparse
@@ -74,7 +77,8 @@ def inspect_target(target: Path, workers: Optional[int] = None,
                    clean_opts: Optional[Dict] = None,
                    enabled: Optional[List[str]] = None,
                    embed: bool = False,
-                   thresholds: Optional[Dict] = None
+                   thresholds: Optional[Dict] = None,
+                   external_links: bool = True
                    ) -> List[QualityReport]:
     """对目标目录执行完整质检，自动区分单数据集与批量模式。
 
@@ -91,6 +95,8 @@ def inspect_target(target: Path, workers: Optional[int] = None,
             跳过，E/F 维度以「不适用」呈现，不中断整个流程。
         thresholds: 阈值覆盖字典，None 表示全部取默认值。同一份
             阈值用于清洗前质检、清洗计划与清洗后复检。
+        external_links: 是否读取经符号链接指向数据集目录之外的
+            文件。默认 True 并在日志里告警；False 时一律跳过。
 
     Returns:
         QualityReport 列表，按总分降序排列。未发现任何数据集时
@@ -108,6 +114,8 @@ def inspect_target(target: Path, workers: Optional[int] = None,
         logger.error("未发现任何可识别的数据集：%s", target)
         return []
 
+    for spec in specs:
+        spec.allow_external_links = external_links
     multi = len(specs) > 1
     reports: List[QualityReport] = []
     for spec in specs:
@@ -277,6 +285,9 @@ def _build_parser() -> argparse.ArgumentParser:
                              "文件名相同即视为同一视频；默认识别 "
                              "_frame数字 与 _秒数s。正则以 - 开头时"
                              "写成 --scene-regex=正则")
+    parser.add_argument("--no-external-links", action="store_true",
+                        help="跳过经符号链接指向数据集目录之外的文件；"
+                             "数据集来源不可信时使用。默认读取并告警")
     parser.add_argument("--dims", type=str, default=None,
                         help="启用的检测维度，逗号分隔，默认全部")
     parser.add_argument("--embed", action="store_true",
@@ -357,7 +368,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         reports = inspect_target(
             target, args.workers, cache_dir, clean_opts,
-            _split_ids(args.dims), args.embed, thresholds)
+            _split_ids(args.dims), args.embed, thresholds,
+            not args.no_external_links)
     except ValueError as exc:
         logger.error("%s", exc)
         return 2

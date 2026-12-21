@@ -14,7 +14,11 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import yaml
 
-from config.defaults import SPLIT_ALIASES, SUPPORT_IMG_EXTS
+from config.defaults import (
+    MAX_CLASS_ID,
+    SPLIT_ALIASES,
+    SUPPORT_IMG_EXTS,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -184,6 +188,9 @@ class DatasetSpec:
         nc: 类别总数，缺失时为 0，扫描后由调用方回填。
         nc_source: "data.yaml" 或 "inferred"。
         extra_dirs: 未被识别为划分的其余同级目录。
+        allow_external_links: 是否读取经符号链接指向数据集目录之外
+            的文件。默认 True（用链接组织数据集是常见做法）；处理
+            来源不可信的数据集时置 False，这类文件一律跳过。
     """
 
     root: Path
@@ -194,9 +201,27 @@ class DatasetSpec:
     nc: int = 0
     nc_source: str = "inferred"
     extra_dirs: List[Path] = field(default_factory=list)
+    allow_external_links: bool = True
 
 
 YAML_NAMES = ("data.yaml", "dataset.yaml", "data.yml")
+
+
+def is_external(path: Path, root: Path) -> bool:
+    """判断文件的真实位置是否经符号链接落在数据集根目录之外。
+
+    Args:
+        path: 待判断的文件路径，可以不存在。
+        root: 已 resolve() 的数据集根目录。
+
+    Returns:
+        真实位置不在 root 之下、或链接成环无法解析时返回 True。
+    """
+    try:
+        path.resolve().relative_to(root)
+    except (ValueError, RuntimeError, OSError):
+        return True
+    return False
 
 
 def _extract_names(raw: Any) -> List[str]:
@@ -250,6 +275,10 @@ def parse_data_yaml(root: Path) -> Tuple[List[str], int, str]:
         names = _extract_names(data.get("names"))
         nc_raw = data.get("nc")
         nc = int(nc_raw) if isinstance(nc_raw, int) else len(names)
+        if nc > MAX_CLASS_ID:
+            logger.warning("%s 的 nc=%d 超过上限 %d，改用 names 的个数",
+                           path, nc, MAX_CLASS_ID)
+            nc = len(names)
         if names and nc > 0:
             return names, nc, "data.yaml"
     return [], 0, "inferred"
