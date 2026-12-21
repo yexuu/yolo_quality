@@ -24,7 +24,7 @@ if errorlevel 1 goto no_python
 echo [信息] 首次运行：创建虚拟环境并安装依赖，需要几分钟，请勿关闭窗口
 if not exist "%PY%" python -m venv .venv
 if errorlevel 1 goto setup_failed
-"%PY%" -m pip install -r requirements.txt
+"%PY%" -m pip install -r requirements.txt -i https://mirrors.cloud.tencent.com/pypi/simple/
 if errorlevel 1 goto setup_failed
 echo ok> "%DEPS_OK%"
 
