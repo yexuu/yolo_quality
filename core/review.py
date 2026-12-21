@@ -142,7 +142,8 @@ class ReviewStore:
             file = unescape_cell((row.get("file") or "").strip())
             item = unescape_cell((row.get("item") or "").strip())
             line_no = int((row.get("line_no") or "").strip())
-            stamp = (row.get("reviewed_at") or "").strip()
+            stamp = unescape_cell(
+                (row.get("reviewed_at") or "").strip())
         except ValueError:
             logger.warning("复核文件第 %d 行行号非整数，已跳过",
                            line_idx)
@@ -189,7 +190,8 @@ class ReviewStore:
                           key=lambda k: (k.file, k.item, k.line_no)):
             writer.writerow([escape_cell(key.file),
                              escape_cell(key.item), key.line_no,
-                             VERDICT_NOT_ISSUE, self._rows[key]])
+                             VERDICT_NOT_ISSUE,
+                             escape_cell(self._rows[key])])
 
     def save(self) -> None:
         """原子写盘：先写同目录临时文件再替换，写后校验行数。

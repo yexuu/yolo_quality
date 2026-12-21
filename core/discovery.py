@@ -244,7 +244,8 @@ def _extract_names(raw: Any) -> List[str]:
     return []
 
 
-def parse_data_yaml(root: Path) -> Tuple[List[str], int, str]:
+def parse_data_yaml(root: Path, allow_external: bool = True
+                    ) -> Tuple[List[str], int, str]:
     """解析 data.yaml，仅取 names 与 nc，不读取路径字段。
 
     路径字段（train/val/test/path）按设计决策一律忽略，划分识别
@@ -252,6 +253,8 @@ def parse_data_yaml(root: Path) -> Tuple[List[str], int, str]:
 
     Args:
         root: 数据集根目录。
+        allow_external: False 时不读取经符号链接指向数据集目录
+            之外的配置文件。
 
     Returns:
         (类别名列表, 类别总数, 来源标记)。来源标记为 "data.yaml"
@@ -260,6 +263,9 @@ def parse_data_yaml(root: Path) -> Tuple[List[str], int, str]:
     for filename in YAML_NAMES:
         path = root / filename
         if not path.is_file():
+            continue
+        if not allow_external and is_external(path, root.resolve()):
+            logger.warning("%s 指向数据集目录之外，未读取", path)
             continue
         try:
             with open(path, "r", encoding="utf-8") as handle:
@@ -309,11 +315,14 @@ def _collect_extra_dirs(root: Path, splits: SplitMap) -> List[Path]:
     return extras
 
 
-def _build_spec(root: Path) -> Optional[DatasetSpec]:
+def _build_spec(root: Path, allow_external: bool = True
+                ) -> Optional[DatasetSpec]:
     """尝试把一个目录构造成 DatasetSpec。
 
     Args:
         root: 候选数据集根目录。
+        allow_external: 是否读取指向数据集目录之外的符号链接，
+            写入 DatasetSpec.allow_external_links。
 
     Returns:
         识别成功返回 DatasetSpec，否则 None。
@@ -322,7 +331,7 @@ def _build_spec(root: Path) -> Optional[DatasetSpec]:
     if detected is None:
         return None
     layout, splits = detected
-    names, nc, nc_source = parse_data_yaml(root)
+    names, nc, nc_source = parse_data_yaml(root, allow_external)
     return DatasetSpec(
         root=root,
         name=root.name,
@@ -332,11 +341,12 @@ def _build_spec(root: Path) -> Optional[DatasetSpec]:
         nc=nc,
         nc_source=nc_source,
         extra_dirs=_collect_extra_dirs(root, splits),
+        allow_external_links=allow_external,
     )
 
 
 def discover_datasets(
-    target: Path,
+    target: Path, allow_external_links: bool = True,
 ) -> Tuple[List[DatasetSpec], List[Path]]:
     """发现数据集，自动区分单数据集模式与批量模式。
 
@@ -345,6 +355,8 @@ def discover_datasets(
 
     Args:
         target: 用户选中的目录。
+        allow_external_links: False 时，本身是目录外链接的子目录
+            与指向目录之外的 data.yaml 在发现阶段就跳过。
 
     Returns:
         (数据集列表, 已跳过目录列表)。已跳过列表用于界面提示，
@@ -356,7 +368,7 @@ def discover_datasets(
     if not target.is_dir():
         raise ValueError(f"目录不存在或不可读：{target}")
 
-    single = _build_spec(target)
+    single = _build_spec(target, allow_external_links)
     if single is not None:
         logger.info("单数据集模式：%s", target)
         return [single], []
@@ -368,8 +380,13 @@ def discover_datasets(
     except OSError as exc:
         raise ValueError(f"读取目录失败：{target}（{exc}）") from exc
 
+    anchor = target.resolve()
     for child in children:
-        spec = _build_spec(child)
+        if not allow_external_links and is_external(child, anchor):
+            logger.warning("%s 指向所选目录之外，已跳过", child)
+            skipped.append(child)
+            continue
+        spec = _build_spec(child, allow_external_links)
         if spec is None:
             skipped.append(child)
         else:

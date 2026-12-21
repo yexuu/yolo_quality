@@ -229,3 +229,50 @@ def test_cli_default_still_cleans_external_links(tmp_path):
     assert main([str(root), "--clean",
                  "--clean-out", str(out)]) == 0
     assert (out / "train" / "images" / "ext.jpg").is_file()
+
+
+# ===== 第二轮：发现阶段与复核时间戳 =====
+
+def test_batch_mode_skips_externally_linked_dataset(tmp_path):
+    """批量模式下，本身是目录外链接的子数据集在关闭外链时被跳过。"""
+    parent = tmp_path / "parent"
+    _make_dataset(parent / "ds_ok")
+    _make_dataset(tmp_path / "outside_ds")
+    (parent / "ds_link").symlink_to(
+        tmp_path / "outside_ds", target_is_directory=True)
+    specs, skipped = discover_datasets(
+        parent, allow_external_links=False)
+    assert [s.name for s in specs] == ["ds_ok"]
+    assert parent / "ds_link" in skipped
+    assert all(s.allow_external_links is False for s in specs)
+    both, _ = discover_datasets(parent)
+    assert [s.name for s in both] == ["ds_link", "ds_ok"]
+
+
+def test_external_data_yaml_not_read_when_disallowed(tmp_path):
+    """关闭外链时，指向目录外的 data.yaml 在发现阶段就不读取。"""
+    root = _make_dataset(tmp_path / "ds", with_yaml=False)
+    outside = tmp_path / "outside.yaml"
+    outside.write_text(
+        "nc: 2\nnames: ['secret1', 'secret2']\n", encoding="utf-8")
+    (root / "data.yaml").symlink_to(outside)
+    spec = discover_datasets(root, allow_external_links=False)[0][0]
+    assert spec.class_names == []
+    assert spec.nc_source == "inferred"
+    assert discover_datasets(root)[0][0].class_names == [
+        "secret1", "secret2"]
+
+
+def test_review_timestamp_is_escaped_on_rewrite(tmp_path):
+    """数据集自带的复核文件里，时间戳列的公式不会被原样写回。"""
+    (tmp_path / REVIEW_FILE_NAME).write_text(
+        "file,item,line_no,verdict,reviewed_at\n"
+        "images/a.jpg,模糊,0,not_issue,=cmd()\n", encoding="utf-8")
+    store = ReviewStore.load(tmp_path)
+    store.save()
+    text = (tmp_path / REVIEW_FILE_NAME).read_text(encoding="utf-8-sig")
+    assert ",'=cmd()" in text
+    again = ReviewStore.load(tmp_path)
+    again.save()
+    assert (tmp_path / REVIEW_FILE_NAME).read_text(
+        encoding="utf-8-sig") == text

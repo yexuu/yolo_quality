@@ -90,9 +90,11 @@ def inspect_target(target: Path, workers: Optional[int] = None,
             use_copy 三个键；None 表示不清洗。
         enabled: 启用的维度编号列表，None 表示启用全部已实现维度。
         embed: 是否执行 CLIP 特征提取阶段（E/F 维度的判定依据）。
-            默认 False，需 --embed 显式开启；首次运行需联网下载
-            约 350MB 权重。为 True 但依赖未安装时记录 WARNING 并
-            跳过，E/F 维度以「不适用」呈现，不中断整个流程。
+            默认 False，需 --embed 显式开启。权重只从本地
+            models/clip/open_clip_pytorch_model.bin 加载、不联网，
+            需提前下载（约 577MB，地址见 README）；权重文件缺失
+            时抛 RuntimeError。为 True 但依赖未安装时记录 WARNING
+            并跳过，E/F 维度以「不适用」呈现，不中断整个流程。
         thresholds: 阈值覆盖字典，None 表示全部取默认值。同一份
             阈值用于清洗前质检、清洗计划与清洗后复检。
         external_links: 是否读取经符号链接指向数据集目录之外的
@@ -107,15 +109,13 @@ def inspect_target(target: Path, workers: Optional[int] = None,
         FileExistsError: 清洗输出目录已存在。
         OSError: 清洗写盘失败。
     """
-    specs, skipped = discover_datasets(target)
+    specs, skipped = discover_datasets(target, external_links)
     for path in skipped:
         logger.warning("已跳过无法识别的目录：%s", path)
     if not specs:
         logger.error("未发现任何可识别的数据集：%s", target)
         return []
 
-    for spec in specs:
-        spec.allow_external_links = external_links
     multi = len(specs) > 1
     reports: List[QualityReport] = []
     for spec in specs:
@@ -292,7 +292,10 @@ def _build_parser() -> argparse.ArgumentParser:
                         help="启用的检测维度，逗号分隔，默认全部")
     parser.add_argument("--embed", action="store_true",
                         help="启用 CLIP 特征提取阶段（E/F 维度依据），"
-                             "默认关闭；首次运行需联网下载约 350MB 权重")
+                             "默认关闭。权重只从本地 models/clip/"
+                             "open_clip_pytorch_model.bin 加载、不联网，"
+                             "需提前下载（约 577MB，地址见 README），"
+                             "文件缺失时报错")
     return parser
 
 
